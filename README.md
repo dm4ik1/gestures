@@ -1,51 +1,78 @@
-# Керування ПК жестами — Arch Linux + Hyprland
+# Керування жестами · Rust
 
-Основна версія проєкту — Python у `hand_control.py`. Вона захоплює відео асинхронно через MediaPipe Tasks, показує окремо FPS прев’ю та MediaPipe, а рух миші надсилає в Hyprland через IPC. Кліки, прокрутка та клавіші надсилаються через `ydotool`/uinput. Для стабільної сумісності тут закріплені MediaPipe 0.10.21, Python 3.12 і OpenCV 4.10.
+Застосунок для **KDE Plasma / Wayland** і **Hyprland** на Arch Linux. Аналізує зображення однієї руки локально, без Python у виконуваному файлі. Починає роботу **на паузі**. Кадри з вебкамери не записуються й не передаються мережею.
 
-## Встановлення
+## Запуск
 
-У теці проєкту виконай:
-
-```bash
-sudo pacman -Syu
-sudo pacman -S --needed uv ydotool xorg-xwayland
-uv python install 3.12
-uv venv --python 3.12 .venv-py312
-uv pip install --python .venv-py312/bin/python -r requirements.txt
-```
-
-Запуск із вікном прев’ю на Wayland:
+Для вже зібраної програми, з кореня репозиторію:
 
 ```bash
-QT_QPA_PLATFORM=xcb .venv-py312/bin/python hand_control.py
+./target/release/hand-control --preview   # перевірити камеру й жести без системного вводу
+./target/release/hand-control             # увімкнути керування
 ```
 
-Не запускай програму через `sudo`: їй потрібні сокети поточного сеансу Hyprland. Віртуальне середовище `.venv-py312` окреме від старого `.venv`, тому Python 3.14 і його пакунки не заважають.
+Не запускай застосунок через `sudo`. У режимі `--preview` можна перемикати паузу й дивитися, які жести розпізнані. Програма не підключається до порталу, Hyprland IPC або `ydotool`.
 
-Якщо `ydotool` має user service, увімкни його:
+- **KDE Plasma:** відкриється системний діалог. Вибери один монітор і дозволь керування мишею та клавіатурою. Порталу потрібен вибраний екран для абсолютних координат курсора. Програма не відкриває відеопотік екрана. `ydotool` для KDE не потрібний. Якщо скасувати дозвіл, запуск зупиниться.
+- **Hyprland:** програма визначає сеанс за `HYPRLAND_INSTANCE_SIGNATURE`, використовує `hyprctl -j monitors` та IPC для курсора. Для кнопок, прокрутки й `Super+A` потрібен `ydotool` із запущеним `ydotoold` та доступом до `/dev/uinput`. На Arch за наявності користувацької служби її можна запустити через `systemctl --user start ydotool.service`.
+
+Під час першого запуску завантажуються дві моделі (приблизно 15 МБ) з [vtube-trackers](https://codeberg.org/MyriadMinds/vtube-trackers/src/commit/9ebc1358fe29ab9bc2a5092ea9f83d89385ef41f/weights). Програма перевіряє розмір і SHA-256 та зберігає моделі в `${XDG_CACHE_HOME:-$HOME/.cache}/hand-control-rs/`. Наступні запуски з валідним кешем не потребують мережі. Перший старт GPU може тривати довше через компіляцію шейдерів.
+
+На вбудованій графіці CPU може бути швидшим. Порівняй показник «Трекер» у двох режимах на тому самому відео з камери:
 
 ```bash
-systemctl --user enable --now ydotool.service
+HAND_BACKEND=cpu ./target/release/hand-control --preview
+HAND_BACKEND=gpu ./target/release/hand-control --preview
 ```
-
-Якщо буде помилка про daemon або `/dev/uinput`, перевір `systemctl --user status ydotool.service` та доступ до `/dev/uinput`.
-
-Перший запуск завантажить модель MediaPipe у `~/.cache/hand_control/hand_landmarker.task`. Після цього трекінг працює локально.
 
 ## Жести
 
-- Розкрита долоня 0,65 с — увімкнути керування.
-- Кулак 0,65 с — пауза.
-- Один піднятий палець — курсор.
-- Щипок великим і вказівним — клік; утримуй щипок і рухай рукою, щоб перетягувати.
-- Вказівний і середній — прокрутка; чутливість збільшена.
-- Три пальці 0,45 с — Super+A.
-- Пробіл — пауза/продовження, Q або Esc — вихід (коли вікно прев’ю у фокусі).
+| Дія | Жест |
+|---|---|
+| Увімкнути керування | Розкрий долоню на 0,65 с |
+| Пауза | Стисни кулак на 0,65 с |
+| Курсор | Підніми вказівний палець, рухай ним у світлій рамці |
+| Клік / перетягування | Зведи великий і вказівний на 0,14 с. Утримуй і рухай для перетягування, розведи для відпускання |
+| Прокрутка | Підніми вказівний і середній на 0,18 с, потім рухай руку вгору або вниз |
+| Super+A | Підніми вказівний, середній та безіменний на 0,45 с. Дія залежить від системної комбінації |
 
-Камера працює в 320×240 для низької затримки. Вибрати іншу камеру чи роздільність можна змінними `HAND_CAMERA`, `HAND_WIDTH` і `HAND_HEIGHT`, наприклад:
+Коли вікно має фокус: **пробіл** — пауза / продовження, **Q** або **Esc** — вихід. У терміналі працює **Ctrl+C**. При втраті руки під час перетягування ліва кнопка відпускається. Не залишай керування активним без нагляду.
+
+## Налаштування й діагностика
 
 ```bash
-HAND_CAMERA=1 HAND_WIDTH=640 HAND_HEIGHT=480 QT_QPA_PLATFORM=xcb .venv-py312/bin/python hand_control.py
+HAND_CAMERA=0 HAND_WIDTH=640 HAND_HEIGHT=480 ./target/release/hand-control --preview
+HAND_BACKEND=cpu ./target/release/hand-control --check
+./target/release/hand-control --check photo.jpg
+./target/release/hand-control --help
 ```
 
-Попередній Rust-варіант залишив у `src/main.rs`, але для запуску використовуй Python-команду вище.
+- `HAND_CAMERA=0`, `HAND_WIDTH=320`, `HAND_HEIGHT=240` за замовчуванням; мінімум 160×120. Драйвер може вибрати інший режим.
+- `HAND_BACKEND=auto` або `gpu` — спробувати WGPU і перейти на CPU при помилці; `cpu` — одразу використовувати Burn Flex. Для WGPU потрібен сумісний драйвер графіки.
+- `--check` — 2 проходи моделі на чорному кадрі або вказаному зображенні JPEG/PNG. Не відкриває камеру, вікно або сеанс керування. 21 точка означає, що руку виявлено. Чотири цифри — вказівний, середній, безіменний і мізинець (`1` — піднятий), відстань — між великим і вказівним пальцями.
+- Вікно показує фактичні FPS прев’ю і трекера. Камера запитує 30 FPS; максимальна частота подання кадрів на трекер — 24 за секунду, без накопичення черги. Це обмеження, не гарантія швидкості.
+
+## Збирання на Arch Linux
+
+```bash
+sudo pacman -S --needed base-devel rust clang opencv qt6-base cairo ttf-dejavu
+# KDE: xdg-desktop-portal та xdg-desktop-portal-kde
+# Hyprland: ydotool
+cargo build --release --locked -j 2
+```
+
+Для легшої збірки без GPU: `cargo build --release --locked --no-default-features -j 2`. Вона завжди працює на CPU.
+
+Збірка використовує системні динамічні бібліотеки OpenCV та Cairo; це один застосунок, а не статичний файл для будь-якого дистрибутива. Команди Cargo виконуй **з кореня репозиторію**. Початкова точка програми — [`rust/desktop/main.rs`](rust/desktop/main.rs). Початковий `hand_control.py` та сценарії в `rust/research/` залишені для порівняння. Для запуску не потрібні Python, PyO3 або MediaPipe Tasks.
+
+## Перевірки
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --release --locked --all-targets -- -D warnings
+cargo test --release --locked
+./rust/research/check.sh  # включно із симуляцією KDE, Hyprland і вікна
+head -1 rust/research/gestures.jsonl | ./target/release/hand-control replay
+```
+
+`replay` обчислює список дій з одного тестового JSON через stdin, без графіки та системного введення. [Опис еталона й обмежень](rust/research/README.md). Віртуальні тести не замінюють перевірку з конкретною камерою, драйвером і віконним менеджером.
