@@ -1,0 +1,11 @@
+[package]
+name = "hand-control"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+burn = { version = "=0.22.0", default-features = false, features = ["flex", "wgpu"] }
+image = { version = "0.25.10", default-features = false }
+opencv = { version = "=0.102.0", default-features = false, features = ["highgui", "videoio", "imgproc"] }
+serde_json = "1"
+vtube-trackers = "=1.0.1"
